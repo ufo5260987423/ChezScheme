@@ -4271,6 +4271,15 @@
                                     (not (eq? (record-type-sealed? instance-rtd) (record-type-sealed? rtd))))
                                (and (and (record-type-opaque-known? rtd) (record-type-opaque-known? instance-rtd))
                                     (not (eq? (record-type-opaque? instance-rtd) (record-type-opaque? rtd))))))))))
+             ;; A safe `record-instance?` rejects opaque records, so do not fold
+             ;; a record expression as an instance unless its type is known to
+             ;; be non-opaque.
+             (define record-instance-foldable?
+               (lambda (rtd)
+                 (or (not needs-record?)
+                     (fx= level 3)
+                     (and (record-type-opaque-known? rtd)
+                          (not (record-type-opaque? rtd))))))
              (nanopass-case (Lsrc Expr) (result-exp rtdval)
                [(quote ,d0)
                 (and (record-type-descriptor? d0)
@@ -4285,14 +4294,16 @@
                               [else (if (record? d1 d0) true-rec false-rec)])]
                            ; could handle record-type forms if ctrtd recorded rtdrtd (a ctrtd's rtd is always base-ctrtd)
                            [(record ,rtd ,rtd-expr ,e* ...)
-                            (guard (let f ([rtd rtd])
-                                     (or (eq? rtd d0)
-                                         (let ([rtd (record-type-parent rtd)])
-                                           (and rtd (f rtd))))))
+                            (guard (and (record-instance-foldable? rtd)
+                                        (let f ([rtd rtd])
+                                          (or (eq? rtd d0)
+                                              (let ([rtd (record-type-parent rtd)])
+                                                (and rtd (f rtd)))))))
                             (residualize-seq '() (list ?x ?rtd) ctxt)
                             true-rec]
                            [(record ,rtd ,rtd-expr ,e* ...)
-                            (obviously-incompatible? rtd d0)
+                            (and (record-instance-foldable? rtd)
+                                 (obviously-incompatible? rtd d0))
                             (residualize-seq '() (list ?x ?rtd) ctxt)
                             false-rec]
                            [else (abandon-ship xval xres d0)]))))]
@@ -4300,10 +4311,11 @@
                 (cond
                   [(nanopass-case (Lsrc Expr) (result-exp/indirect-ref (value-visit-operand! ?x))
                      [(record ,rtd2 ,rtd-expr ,e* ...)
-                      (let f ([rtd2 rtd2])
-                        (or (eq? rtd2 rtd)
-                            (let ([rtd2 (record-type-parent rtd2)])
-                              (and rtd2 (f rtd2)))))]
+                      (and (record-instance-foldable? rtd2)
+                           (let f ([rtd2 rtd2])
+                             (or (eq? rtd2 rtd)
+                                 (let ([rtd2 (record-type-parent rtd2)])
+                                   (and rtd2 (f rtd2))))))]
                      [else #f])
                    (residualize-seq '() (list ?x ?rtd) ctxt)
                    true-rec]
@@ -4312,7 +4324,8 @@
                       (and (record? d1) (obviously-incompatible? (record-rtd d1) rtd))]
                      ; could handle record-type forms if ctrtd recorded rtdrtd (a ctrtd's rtd is always base-ctrtd)
                      [(record ,rtd2 ,rtd-expr ,e* ...)
-                      (obviously-incompatible? rtd2 rtd)]
+                      (and (record-instance-foldable? rtd2)
+                           (obviously-incompatible? rtd2 rtd))]
                      [else #f])
                    (residualize-seq '() (list ?x ?rtd) ctxt)
                    false-rec]

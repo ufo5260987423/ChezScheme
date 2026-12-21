@@ -3595,3 +3595,38 @@
          '(lambda (z) (#3%values z z z))
          '(lambda (z) (#2%values z z z))))
   )
+
+(cp0-mat cp0-record-instance-opaque
+  ; A safe `record-instance?` rejects opaque records.  cp0 must not fold a
+  ; known opaque record construction to #t or #f in that case.
+  (let ()
+    (define (compile-at level expr)
+      (parameterize ([optimize-level level])
+        (compile expr)))
+    (define (assertion-violation-when-called? thunk)
+      (guard (c [(assertion-violation? c) #t]
+                [else #f])
+        (thunk)
+        #f))
+    (define opaque-same
+      '(let ()
+         (define-record-type foo (fields a) (opaque #t) (sealed #t))
+         (lambda (x)
+           (record-instance? (make-foo x) (record-type-descriptor foo)))))
+    (define opaque-other
+      '(let ()
+         (define-record-type foo (fields a) (opaque #t) (sealed #t))
+         (define-record-type bar (fields a) (sealed #t))
+         (lambda (x)
+           (record-instance? (make-foo x) (record-type-descriptor bar)))))
+    (define nonopaque-same
+      '(let ()
+         (define-record-type foo (fields a) (sealed #t))
+         (lambda (x)
+           (record-instance? (make-foo x) (record-type-descriptor foo)))))
+    (and
+      (assertion-violation-when-called? (lambda () ((compile-at 2 opaque-same) 1)))
+      (assertion-violation-when-called? (lambda () ((compile-at 2 opaque-other) 1)))
+      (eq? ((compile-at 3 opaque-same) 1) #t)
+      (eq? ((compile-at 3 opaque-other) 1) #f)
+      (eq? ((compile-at 2 nonopaque-same) 1) #t))))
